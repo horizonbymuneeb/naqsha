@@ -135,8 +135,9 @@ failure, `2` usage error. A non-zero exit is never success.
 
 ## CLI recipes
 
-Every command prints human-readable output by default and exactly one JSON
-object on stdout with `--json` (errors included). Failed commands exit non-zero
+Commands print human-readable output by default. With `--json`, single-run
+commands print one JSON object on stdout (errors included), and `watch` prints
+one per render attempt. Failed commands exit non-zero
 and never leave a half-written artifact: files are written to a sibling temp file
 and renamed into place.
 
@@ -144,6 +145,7 @@ and renamed into place.
 |---|---|---|
 | `validate` | schema + cross-field rules; warnings do not fail | `ok, input, nodes, edges, errors, warnings` |
 | `render` | validate → layout → compose → one HTML file | `ok, input, output, bytes, nodes, edges` |
+| `watch` | render once and on each input modification | `ok, input, output, bytes, nodes, edges, warnings` |
 | `diff` | two IRs in, one red/green diff artifact out | `ok, base, head, output, bytes, summary, changes` |
 | `path` | shortest route between two node ids | `ok, input, from, to, path, edges, hops, reason` |
 | `convert` | Mermaid flowchart/sequence → IR | `ok, input, output, type, nodes, edges, warnings` |
@@ -177,6 +179,14 @@ $ naqsha render examples/engine-repo.architecture.json /tmp/engine.html --json
 `--mode light|dark|auto` selects the initial theme; the page still toggles.
 `demo <outdir>` renders every `examples/*.json` into a folder for a quick tour of
 all ten types.
+
+### Watch a file
+
+`naqsha watch diagram.json diagram.html --mode dark` writes the same HTML as
+`render` without starting a server. It checks the input's modification time
+every half second. Each successful render prints the byte, node, edge and
+warning counts. A broken edit prints the errors and leaves the last good HTML
+in place. Save again to retry, or press Ctrl+C to stop.
 
 ### Diff
 

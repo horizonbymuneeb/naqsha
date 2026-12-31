@@ -232,6 +232,7 @@ and an `aria-live` status line, so it reads in a screen reader too.
 |---|---|
 | `naqsha validate in.json` | schema + cross-field rules; `--json` prints a receipt |
 | `naqsha render in.json out.html` | layout + compose the standalone page |
+| `naqsha watch in.json out.html` | update the page on each save without starting a server |
 | `naqsha diff base.json head.json out.html` | structural diff as one artifact |
 | `naqsha path in.json A B` | hop list between two nodes |
 | `naqsha convert file.mmd out.json` | Mermaid flowchart / sequence → IR |
