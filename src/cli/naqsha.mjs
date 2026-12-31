@@ -3,6 +3,7 @@
 //
 //   naqsha validate <in.json> [--json]
 //   naqsha render   <in.json> <out.html> [--mode light|dark|auto] [--json]
+//   naqsha watch    <in.json> <out.html> [--mode light|dark|auto] [--json]
 //   naqsha demo     <outdir> [--mode light|dark|auto] [--json]
 //   naqsha types    [--json]
 //   naqsha doctor   [--json]
@@ -27,6 +28,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +55,7 @@ const USAGE = `naqsha — JSON in, self-contained interactive HTML out
 Usage:
   naqsha validate <in.json> [--json]
   naqsha render   <in.json> <out.html> [--mode light|dark|auto] [--json]
+  naqsha watch    <in.json> <out.html> [--mode light|dark|auto] [--json]
   naqsha demo     <outdir> [--mode light|dark|auto] [--json]
   naqsha types    [--json]
   naqsha doctor   [--json]
@@ -912,12 +915,15 @@ async function renderPipeline({ input, output, mode }) {
   };
 }
 
-async function cmdRender(tokens) {
+function renderArgs(tokens) {
   const { positionals, flags } = parseCommandArgs(tokens, { allow: ["json", "mode"], min: 2, max: 2 });
   const input = path.resolve(positionals[0]);
   const output = path.resolve(positionals[1]);
-  const mode = flags.mode || "auto";
+  return { input, output, flags };
+}
 
+async function renderOnce({ input, output, flags }, watching = false) {
+  const mode = flags.mode || "auto";
   const result = await renderPipeline({ input, output, mode });
   if (!result.ok) {
     if (result.notReady) {
@@ -933,7 +939,13 @@ async function cmdRender(tokens) {
   }
 
   if (flags.json) {
-    emitJson({ ok: true, input, output, bytes: result.bytes, nodes: result.nodes, edges: result.edges });
+    const receipt = { ok: true, input, output, bytes: result.bytes, nodes: result.nodes, edges: result.edges };
+    if (watching) receipt.warnings = result.warnings;
+    emitJson(receipt);
+  } else if (watching) {
+    process.stdout.write(
+      `rendered ${display(output)}: ${result.bytes} bytes, nodes: ${result.nodes}, edges: ${result.edges}, warnings: ${result.warnings.length}\n`,
+    );
   } else {
     process.stdout.write(
       `rendered  ${display(input)} -> ${display(output)} (${result.bytes} bytes, ${result.nodes} nodes, ${result.edges} edges)\n`,
@@ -943,6 +955,42 @@ async function cmdRender(tokens) {
     }
   }
   return EXIT_OK;
+}
+
+async function cmdRender(tokens) {
+  return renderOnce(renderArgs(tokens));
+}
+
+export async function cmdWatch(tokens) {
+  const args = renderArgs(tokens);
+  const { input, output } = args;
+  const sameFile = fs.existsSync(input) && fs.existsSync(output) && fs.realpathSync(input) === fs.realpathSync(output);
+  if (!path.relative(input, output) || sameFile) {
+    throw new UsageError("watch requires different input and output paths");
+  }
+
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    // Poll the path, not an open file: editors often replace the file on save.
+    // Missing inputs have an undefined mtime, distinct from the initial null.
+    let previous = null;
+    while (!stopped) {
+      const modified = fs.statSync(input, { throwIfNoEntry: false })?.mtimeMs;
+      if (modified !== previous) {
+        previous = modified;
+        const code = await renderOnce(args, true);
+        if (code === EXIT_USAGE) return code;
+      }
+      await delay(500);
+    }
+    return EXIT_OK;
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1618,6 +1666,8 @@ async function main() {
       return cmdValidate(rest);
     case "render":
       return cmdRender(rest);
+    case "watch":
+      return cmdWatch(rest);
     case "demo":
       return cmdDemo(rest);
     case "types":
